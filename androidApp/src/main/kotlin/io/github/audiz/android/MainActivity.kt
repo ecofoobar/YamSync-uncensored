@@ -14,6 +14,7 @@ import io.github.audiz.App
 import io.github.audiz.AppContextHolder
 import io.github.audiz.DeepLinkHandler
 import io.github.audiz.MediaPlaybackBridge
+import io.github.audiz.censor.installAndroidCensor
 
 class MainActivity : ComponentActivity() {
 
@@ -39,6 +40,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppContextHolder.appContext = applicationContext
+        // База замен зацензуренных треков F_ckCensor: кэш читается сразу, список обновляется в фоне.
+        installAndroidCensor()
 
         MediaPlaybackBridge.closeAppHandler = {
             try {

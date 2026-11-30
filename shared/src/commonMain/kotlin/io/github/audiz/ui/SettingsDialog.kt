@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Waves
@@ -55,6 +56,7 @@ data class SettingsState(
     val aiBlacklistVersion: Int? = null,
     val waveLoopProtectionEnabled: Boolean = false,
     val waveLoopHistoryLimit: Int = RecentPlaybackHistory.MAX_TRACKS,
+    val censorEnabled: Boolean = false,
     val backgroundPattern: BackgroundPattern = BackgroundPattern.Plain,
     val customWallpaper: ImageBitmap? = null,
     val isWallpaperImporting: Boolean = false,
@@ -83,6 +85,7 @@ data class SettingsActions(
     val onSaveAiFilterMode: (AiFilterMode) -> Unit = {},
     val onToggleWaveLoopProtection: (Boolean) -> Unit = {},
     val onSaveWaveLoopHistoryLimit: (Int) -> Unit = {},
+    val onToggleCensor: (Boolean) -> Unit = {},
     val onSaveBackgroundPattern: (BackgroundPattern) -> Unit = {},
     val onChooseWallpaper: () -> Unit = {},
 )
@@ -215,10 +218,12 @@ fun SettingsDialog(
 }
 
 private enum class SettingsAddon(val title: String, val icon: ImageVector, val block: SettingsBlock) {
-    AiFilter("Фильтр ИИ-музыки", Icons.Filled.GraphicEq, SettingsBlock.AiFilter);
+    AiFilter("Фильтр ИИ-музыки", Icons.Filled.GraphicEq, SettingsBlock.AiFilter),
+    Censor("Подмена цензуры", Icons.Filled.MusicOff, SettingsBlock.Censor);
 
     fun summary(state: SettingsState): String = when (this) {
         AiFilter -> state.aiFilterMode.title
+        Censor -> if (state.censorEnabled) "Включена" else "Выключена"
     }
 }
 

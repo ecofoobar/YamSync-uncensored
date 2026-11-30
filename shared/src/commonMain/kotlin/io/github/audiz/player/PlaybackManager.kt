@@ -14,7 +14,9 @@ import io.github.audiz.localFileExists
 import io.github.audiz.releasePlaybackWakeLock
 import io.github.audiz.saveAppConfig
 import io.github.audiz.AppConfigKeys
+import io.github.audiz.stream.CENSOR_ORIGINAL_FALLBACK
 import io.github.audiz.stream.LocalStreamProxy
+import io.github.audiz.censor.CensoredAudio
 import io.github.audiz.api.MusicRepository
 import io.github.audiz.models.DownloadedTrackAudio
 import io.github.audiz.models.FullTrackInfo
@@ -704,12 +706,19 @@ class PlaybackManager(
                     currentPlayingFilePath = null
                     currentPlayingSizeBytes = null
 
-                    val streamUrl = LocalStreamProxy.getStreamUrl(
+                    val baseStreamUrl = LocalStreamProxy.getStreamUrl(
                         trackId = targetTrackId,
                         quality = selectedQuality,
                         title = cleanTitle,
                         artist = cleanArtist
                     )
+                    val preparedFile = LocalStreamProxy.prepareTrackFile(targetTrackId)
+                    val streamUrl = when {
+                        preparedFile == CENSOR_ORIGINAL_FALLBACK ->
+                            "$baseStreamUrl${if (baseStreamUrl.contains('?')) "&" else "?"}fallback=1"
+                        preparedFile != null -> preparedFile
+                        else -> baseStreamUrl
+                    }
                     println("⚡ [Стриминг] Мгновенный запуск потока через LocalStreamProxy: $streamUrl")
                     isStreamingStarted = true
                     audioPlayer.playFromUrl(streamUrl, effectiveCrossfade)
@@ -741,7 +750,7 @@ class PlaybackManager(
                     println("⚡ [Предзагрузка] Используем готовое аудио из памяти для: $cleanTitle")
                     preloaded.audioData
                 } else {
-                    repository.downloadTrackAudio(targetTrackId, quality = selectedQuality)
+                    CensoredAudio.download(repository, targetTrackId, quality = selectedQuality)
                 }
                 preloader.clearAudio()
 
@@ -870,12 +879,19 @@ class PlaybackManager(
                     currentPlayingFilePath = null
                     currentPlayingSizeBytes = null
 
-                    val streamUrl = LocalStreamProxy.getStreamUrl(
+                    val baseStreamUrl = LocalStreamProxy.getStreamUrl(
                         trackId = targetTrackId,
                         quality = "1",
                         title = cleanTitle,
                         artist = cleanArtist
                     )
+                    val preparedFile = LocalStreamProxy.prepareTrackFile(targetTrackId)
+                    val streamUrl = when {
+                        preparedFile == CENSOR_ORIGINAL_FALLBACK ->
+                            "$baseStreamUrl${if (baseStreamUrl.contains('?')) "&" else "?"}fallback=1"
+                        preparedFile != null -> preparedFile
+                        else -> baseStreamUrl
+                    }
                     println("⚡ [Стриминг LQ] Запуск потока через LocalStreamProxy: $streamUrl")
                     audioPlayer.playFromUrl(streamUrl)
 
@@ -907,7 +923,7 @@ class PlaybackManager(
                 }
 
                 println("📥 Скачиваем LQ трек...")
-                val audioData = repository.downloadTrackAudio(targetTrackId, quality = "1")
+                val audioData = CensoredAudio.download(repository, targetTrackId, quality = "1")
 
                 trackId = targetTrackId
                 trackTitle = cleanTitle
@@ -1112,7 +1128,7 @@ class PlaybackManager(
             isFallbackDownloading = true
             try {
                 val selectedQuality = getSelectedQuality()
-                val audioData = repository.downloadTrackAudio(currentId, quality = selectedQuality)
+                val audioData = CensoredAudio.download(repository, currentId, quality = selectedQuality)
 
                 if (trackId != currentId) {
                     println("PlaybackManager: Трек сменился во время фоллбэк-скачивания ($currentId -> $trackId), отменяем воспроизведение")

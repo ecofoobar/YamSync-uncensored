@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import io.github.audiz.models.ChartPositionInfo
 import io.github.audiz.models.FullTrackInfo
 import io.github.audiz.models.isLocalTrackId
+import io.github.audiz.censor.isCensored
 
 @Composable
 internal fun LazyListState.rememberVisiblePlaylistTrackIndices(): State<Set<Int>> = remember(this) {
@@ -110,6 +111,9 @@ internal fun PlaylistTrackRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (track.isCensored) {
+                            CensoredTrackBadge()
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

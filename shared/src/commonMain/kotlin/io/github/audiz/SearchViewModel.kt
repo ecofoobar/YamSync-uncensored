@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.audiz.api.MusicRepository
+import io.github.audiz.censor.CensorProvider
 import io.github.audiz.addons.AiBlacklist
 import io.github.audiz.addons.AiFilterMode
 import io.github.audiz.ui.BackgroundPattern
@@ -377,6 +378,14 @@ class SearchViewModel(private val repository: MusicRepository = MusicRepository(
 
     val isRecordToDiskActive: Boolean get() = downloadManager.isRecordToDiskActive
     fun toggleRecordToDisk(active: Boolean = !isRecordToDiskActive) = downloadManager.toggleRecordToDisk(active)
+
+    var censorEnabled by mutableStateOf(CensorProvider.api.isEnabled())
+        private set
+
+    fun changeCensorEnabled(enabled: Boolean) {
+        CensorProvider.api.setEnabled(enabled)
+        censorEnabled = CensorProvider.api.isEnabled()
+    }
 
     val isUiWatchdogActive: Boolean get() = settingsManager.isUiWatchdogEnabled
     fun toggleUiWatchdog(active: Boolean = !isUiWatchdogActive) = settingsManager.toggleUiWatchdog(active)
@@ -1027,6 +1036,8 @@ class SearchViewModel(private val repository: MusicRepository = MusicRepository(
         return PlayerUiState(
             trackId = trackId ?: currentWave?.id,
             trackArtists = if (aiFilterMode == AiFilterMode.OFF) emptyList() else playerTrackArtists,
+            isCensorReplaced = target?.censorReplaced == true ||
+                (trackId != null && CensorProvider.api.replacementUrl(trackId) != null),
             trackTitle = playerTrackTitle.ifEmpty { preview?.title ?: "Выберите трек" },
             artistName = playerArtistName.ifEmpty { preview?.artists?.joinToString { it.name }.orEmpty() },
             coverUri = playerCoverUri ?: currentWave?.coverUri.takeIf { isWave },

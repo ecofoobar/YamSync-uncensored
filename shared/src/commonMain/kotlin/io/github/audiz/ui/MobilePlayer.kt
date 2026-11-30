@@ -244,6 +244,9 @@ fun MobileMiniPlayerBar(
                                 modifier = Modifier.weight(1f),
                                 enableCopy = false
                             )
+                            if (state.isCensorReplaced) {
+                                CensoredTrackBadge()
+                            }
                             AiTrackBadge(state.trackId, state.trackArtists)
                         }
                         if (state.isWave) {

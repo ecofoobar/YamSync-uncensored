@@ -141,19 +141,28 @@ internal fun FullPlayerTrackInfo(
             fontWeight = FontWeight.Bold,
             fontSize = titleSize
         )
-        if (animateTitle) {
-            BouncingMarqueeText(
-                text = state.trackTitle,
-                style = titleStyle,
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            Text(
-                text = state.trackTitle,
-                style = titleStyle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (animateTitle) {
+                BouncingMarqueeText(
+                    text = state.trackTitle,
+                    style = titleStyle,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            } else {
+                Text(
+                    text = state.trackTitle,
+                    style = titleStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+            if (state.isCensorReplaced) {
+                CensoredTrackBadge(badgeSize = 16.dp)
+            }
         }
         Spacer(modifier = Modifier.height(2.dp))
         Row(

@@ -24,7 +24,9 @@ class AndroidStreamMediaDataSource(
     private val repository: MusicRepository,
     private val trackId: String,
     private val quality: String,
-    private val onMetaLoaded: ((TrackStreamMeta) -> Unit)? = null
+    private val onMetaLoaded: ((TrackStreamMeta) -> Unit)? = null,
+    /** Файл замены F_ckCensor: обычный HTTP-поток без AES-шифрования. */
+    private val plainUrl: String? = null
 ) : MediaDataSource() {
 
     private val isClosed = AtomicBoolean(false)
@@ -47,9 +49,26 @@ class AndroidStreamMediaDataSource(
 
             return try {
                 runBlocking(Dispatchers.IO) {
-                    val fetched = repository.getTrackStreamMeta(trackId, quality)
-                    meta = fetched
-                    onMetaLoaded?.invoke(fetched)
+                    val fetched = if (plainUrl != null) {
+                        val size = repository.fetchContentLength(plainUrl)
+                        if (size != null && size > 0L) {
+                            TrackStreamMeta(
+                                directUrl = plainUrl,
+                                aesKey = ByteArray(0),
+                                codec = "mp3",
+                                bitrate = 320,
+                                totalSizeBytes = size
+                            )
+                        } else {
+                            null
+                        }
+                    } else {
+                        repository.getTrackStreamMeta(trackId, quality)
+                    }
+                    if (fetched != null) {
+                        meta = fetched
+                        onMetaLoaded?.invoke(fetched)
+                    }
                     fetched
                 }
             } catch (e: Exception) {
@@ -150,8 +169,8 @@ class AndroidStreamMediaDataSource(
                 runBlocking(Dispatchers.IO) {
                     val startByte = chunkIndex * chunkSize
                     val endByte = minOf(startByte + chunkSize - 1L, m.totalSizeBytes - 1L)
-                    val enc = repository.fetchEncryptedRange(m.directUrl, startByte, endByte)
-                    val dec = decryptAesCtrChunk(enc, m.aesKey, startByte)
+                    val enc = fetchChunkWithRetry(m, startByte, endByte)
+                    val dec = if (m.aesKey.isEmpty()) enc else decryptAesCtrChunk(enc, m.aesKey, startByte)
                     chunkCache[chunkIndex] = dec
                     dec
                 }
@@ -164,15 +183,40 @@ class AndroidStreamMediaDataSource(
         }
     }
 
+    /**
+     * GitHub/Яндекс иногда рвут соединение на середине трека. Без повтора MediaPlayer
+     * получает -1 после первого чанка и останавливается — отсюда обрывы на 6–12 секундах.
+     */
+    private suspend fun fetchChunkWithRetry(
+        m: TrackStreamMeta,
+        startByte: Long,
+        endByte: Long,
+    ): ByteArray {
+        var last: Throwable? = null
+        repeat(4) { attempt ->
+            try {
+                val bytes = repository.fetchEncryptedRange(m.directUrl, startByte, endByte)
+                if (bytes.isNotEmpty()) return bytes
+                last = IOException("пустой ответ на чанк $startByte-$endByte")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                last = t
+            }
+            if (attempt < 3) delay(300L * (attempt + 1))
+        }
+        throw last ?: IOException("не удалось загрузить чанк $startByte-$endByte")
+    }
+
     private fun prefetchNextChunk(m: TrackStreamMeta, chunkIndex: Long) {
         if (isClosed.get()) return
         val job = scope.launch {
             try {
                 val startByte = chunkIndex * chunkSize
                 val endByte = minOf(startByte + chunkSize - 1L, m.totalSizeBytes - 1L)
-                val enc = repository.fetchEncryptedRange(m.directUrl, startByte, endByte)
+                val enc = fetchChunkWithRetry(m, startByte, endByte)
                 if (isActive && !isClosed.get()) {
-                    val dec = decryptAesCtrChunk(enc, m.aesKey, startByte)
+                    val dec = if (m.aesKey.isEmpty()) enc else decryptAesCtrChunk(enc, m.aesKey, startByte)
                     chunkCache[chunkIndex] = dec
                 }
             } catch (e: Exception) {

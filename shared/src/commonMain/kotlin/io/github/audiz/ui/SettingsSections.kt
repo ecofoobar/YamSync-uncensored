@@ -44,7 +44,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.audiz.YandexCookieService
+import io.github.audiz.censor.CensorProvider
 import io.github.audiz.player.RecentPlaybackHistory
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 internal enum class SettingsBlock {
@@ -62,7 +64,8 @@ internal enum class SettingsBlock {
     Storage,
     Support,
     Logs,
-    AiFilter;
+    AiFilter,
+    Censor;
 
     @Composable
     fun Content(state: SettingsState, actions: SettingsActions) {
@@ -89,6 +92,58 @@ internal enum class SettingsBlock {
             Support -> SupportSettings(actions)
             Logs -> LogsSettings(state, actions)
             AiFilter -> AiFilterSettings(state, actions)
+            Censor -> CensorSettings(state, actions)
+        }
+    }
+}
+
+@Composable
+private fun CensorSettings(state: SettingsState, actions: SettingsActions) {
+    val status by produceState(
+        initialValue = CensorProvider.api.statusText(),
+        state.censorEnabled,
+    ) {
+        while (true) {
+            value = CensorProvider.api.statusText()
+            delay(2_000L)
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Подменять зацензуренные треки", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = state.censorEnabled,
+                onCheckedChange = actions.onToggleCensor,
+                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Звук, названия, обложки и трек-листы удалённых альбомов берутся из открытой базы " +
+                "F_ckCensor. Список обновляется с GitHub раз в час; без сети работает последняя копия.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { CensorProvider.api.refresh() },
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+        ) {
+            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Обновить список замен")
         }
     }
 }

@@ -723,6 +723,7 @@ fun App() {
                     aiBlacklistVersion = searchViewModel.aiBlacklist?.version,
                     waveLoopProtectionEnabled = searchViewModel.waveLoopProtectionEnabled,
                     waveLoopHistoryLimit = searchViewModel.waveLoopHistoryLimit,
+                    censorEnabled = searchViewModel.censorEnabled,
                 ),
                 actions = SettingsActions(
                     onClose = { nav.settingsExpanded = false },
@@ -754,6 +755,7 @@ fun App() {
                     onSaveAiFilterMode = searchViewModel::saveAiFilterMode,
                     onToggleWaveLoopProtection = searchViewModel::setWaveLoopProtection,
                     onSaveWaveLoopHistoryLimit = searchViewModel::saveWaveLoopHistoryLimit,
+                    onToggleCensor = searchViewModel::changeCensorEnabled,
                 )
             )
 

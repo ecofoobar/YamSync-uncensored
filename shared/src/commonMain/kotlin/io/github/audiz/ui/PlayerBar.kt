@@ -187,6 +187,9 @@ fun DesktopPlayerBar(
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
                         modifier = Modifier.weight(1f)
                     )
+                    if (state.isCensorReplaced) {
+                        CensoredTrackBadge()
+                    }
                     AiTrackBadge(state.trackId, state.trackArtists)
                 }
 

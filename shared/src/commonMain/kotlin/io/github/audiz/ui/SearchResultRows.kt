@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.audiz.models.FullTrackInfo
+import io.github.audiz.censor.isCensored
 
 private val CompactButtonSize = 28.dp
 
@@ -146,8 +147,11 @@ internal fun CompactTrackRow(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f, fill = false)
             )
+            if (track.isCensored) {
+                CensoredTrackBadge()
+            }
             if (track.durationMs > 0) {
                 val sec = track.durationMs / 1000
                 Text(

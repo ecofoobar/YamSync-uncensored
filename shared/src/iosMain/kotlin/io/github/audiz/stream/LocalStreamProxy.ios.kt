@@ -2,6 +2,7 @@ package io.github.audiz.stream
 
 import io.github.audiz.api.MusicRepository
 import io.github.audiz.api.decryptAesCtrChunk
+import io.github.audiz.censor.CensorProvider
 import io.github.audiz.core.CoreLogger
 import io.github.audiz.localFileExists
 import io.github.audiz.models.TrackStreamMeta
@@ -64,10 +65,14 @@ actual object LocalStreamProxy {
     actual fun isRunning(): Boolean = isStarted && repository != null
 
     actual suspend fun preloadTrack(trackId: String, quality: String): String {
+        val cleanTrackId = trackId.removePrefix("local:")
+        // Файл замены — обычный mp3: метаданные Яндекса для него не нужны.
+        if (CensorProvider.api.replacementUrl(trackId) != null) {
+            return "yamusic-stream://stream/$cleanTrackId.mp3?quality=$quality"
+        }
         val repo = repository ?: return ""
         return try {
             val meta = repo.getTrackStreamMeta(trackId, quality)
-            val cleanTrackId = trackId.removePrefix("local:")
             val rawExt = meta.codec.substringBefore("-")
             val ext = if (rawExt.equals("aac", ignoreCase = true)) "m4a" else rawExt
             "yamusic-stream://stream/$cleanTrackId.$ext?quality=$quality"
@@ -76,6 +81,8 @@ actual object LocalStreamProxy {
             ""
         }
     }
+
+    actual suspend fun prepareTrackFile(trackId: String): String? = null
 
     actual fun onTrackCompleted(trackId: String, quality: String) {
         // iOS использует потоковый AVAssetResourceLoaderDelegate
@@ -100,6 +107,7 @@ actual object LocalStreamProxy {
             repository = repo,
             trackId = trackId,
             quality = quality,
+            plainUrl = CensorProvider.api.replacementUrl(trackId),
             onMetaLoaded = { meta ->
                 if (isRecordToDiskFunc?.invoke() == true) {
                     triggerBackgroundSave(meta, trackId, quality, title, artist)
@@ -174,7 +182,7 @@ actual object LocalStreamProxy {
                 while (pos < totalSize && isActive) {
                     val end = minOf(pos + chunkSize - 1L, totalSize - 1L)
                     val enc = repo.fetchEncryptedRange(meta.directUrl, pos, end)
-                    val dec = decryptAesCtrChunk(enc, meta.aesKey, pos)
+                    val dec = if (meta.aesKey.isEmpty()) enc else decryptAesCtrChunk(enc, meta.aesKey, pos)
 
                     dec.usePinned { pinned ->
                         val chunkData = NSData.create(bytes = pinned.addressOf(0), length = dec.size.toULong())

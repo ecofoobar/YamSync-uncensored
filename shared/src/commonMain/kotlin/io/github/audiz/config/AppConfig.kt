@@ -10,6 +10,7 @@ object AppConfigKeys {
     const val ACCENT_COLOR = "accent_color"
     const val UI_MODE = "ui_mode"
     const val RECORD_TO_DISK = "record_to_disk"
+    const val CENSOR_ENABLED = "censor_enabled"
     const val MUSIC_STORAGE_PATH = "music_storage_path"
     const val PLAYER_VOLUME = "player_volume"
     const val PLAYER_CROSSFADE_SECONDS = "player_crossfade_seconds"

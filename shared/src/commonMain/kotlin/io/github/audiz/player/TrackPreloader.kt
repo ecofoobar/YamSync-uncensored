@@ -1,5 +1,6 @@
 package io.github.audiz.player
 
+import io.github.audiz.censor.CensoredAudio
 import io.github.audiz.DispatcherIO
 import io.github.audiz.api.MusicRepository
 import io.github.audiz.models.DownloadedTrackAudio
@@ -134,7 +135,7 @@ internal class TrackPreloader(
 
                 // 3. Скачиваем трек в фоне (fallback для сред без прокси)
                 println("⚡ [Предзагрузка] Фоновое скачивание трека: $cleanTitle ($cleanArtist) [Качество: $selectedQuality]")
-                val audioData = repository.downloadTrackAudio(targetTrackId, quality = selectedQuality)
+                val audioData = CensoredAudio.download(repository, targetTrackId, quality = selectedQuality)
 
                 if (plannedNextTrackId() != targetTrackId) {
                     return@launch

@@ -32,7 +32,9 @@ data class BatchTrackDownloadInfo(
     val bitrate: Int? = null,
     val key: String,
     val url: String,
-    val realId: String? = null
+    val realId: String? = null,
+    /** Файл замены F_ckCensor: обычный HTTP-поток без AES-шифрования. */
+    val plain: Boolean = false
 )
 
 @kotlinx.serialization.Serializable

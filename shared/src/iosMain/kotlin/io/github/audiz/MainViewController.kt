@@ -1,6 +1,7 @@
 package io.github.audiz
 
 import androidx.compose.ui.window.ComposeUIViewController
+import io.github.audiz.censor.installIosCensor
 import platform.UIKit.UIViewController
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSUserDomainMask
@@ -16,6 +17,8 @@ import kotlinx.cinterop.ExperimentalForeignApi
 
 @OptIn(ExperimentalNativeApi::class, ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 fun MainViewController(): UIViewController {
+    // База замен F_ckCensor: кэш читается сразу, список обновляется в фоне.
+    installIosCensor()
     setUnhandledExceptionHook { throwable ->
         val stack = throwable.stackTraceToString()
         // 1. Безопасный прямой вывод в stderr через POSIX fprintf (без форматирования Objective-C и PAC-ловушек)

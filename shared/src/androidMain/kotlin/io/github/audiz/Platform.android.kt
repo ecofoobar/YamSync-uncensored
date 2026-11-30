@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 object AppContextHolder {
     lateinit var appContext: Context
 
+    fun isReady(): Boolean = ::appContext.isInitialized
+
     private const val PREFS_NAME = "MusicDownloaderPrefs"
     private const val SESSION_KEY = "session_cookie"
     private const val STORAGE_PATH_KEY = "music_storage_path"

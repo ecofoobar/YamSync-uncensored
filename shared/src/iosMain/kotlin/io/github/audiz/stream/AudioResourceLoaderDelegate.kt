@@ -24,7 +24,9 @@ class AudioResourceLoaderDelegate(
     private val repository: MusicRepository,
     private val trackId: String,
     private val quality: String,
-    private val onMetaLoaded: ((TrackStreamMeta) -> Unit)? = null
+    private val onMetaLoaded: ((TrackStreamMeta) -> Unit)? = null,
+    /** Файл замены F_ckCensor: обычный HTTP-поток без AES-шифрования. */
+    private val plainUrl: String? = null
 ) : NSObject(), AVAssetResourceLoaderDelegateProtocol {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -34,7 +36,22 @@ class AudioResourceLoaderDelegate(
     private suspend fun getOrFetchMeta(): TrackStreamMeta? {
         cachedMeta?.let { return it }
         return try {
-            val meta = repository.getTrackStreamMeta(trackId, quality)
+            val meta = if (plainUrl != null) {
+                val size = repository.fetchContentLength(plainUrl) ?: 0L
+                if (size > 0L) {
+                    TrackStreamMeta(
+                        directUrl = plainUrl,
+                        aesKey = ByteArray(0),
+                        codec = "mp3",
+                        bitrate = 320,
+                        totalSizeBytes = size
+                    )
+                } else {
+                    null
+                }
+            } else {
+                repository.getTrackStreamMeta(trackId, quality)
+            }
             cachedMeta = meta
             if (meta != null) {
                 onMetaLoaded?.invoke(meta)
@@ -105,7 +122,7 @@ class AudioResourceLoaderDelegate(
                     while (pos <= targetEnd && isActive) {
                         val chunkEnd = minOf(pos + chunkSize - 1L, targetEnd)
                         val enc = repository.fetchEncryptedRange(meta.directUrl, pos, chunkEnd)
-                        val dec = decryptAesCtrChunk(enc, meta.aesKey, pos)
+                        val dec = if (meta.aesKey.isEmpty()) enc else decryptAesCtrChunk(enc, meta.aesKey, pos)
 
                         dec.usePinned { pinned ->
                             val nsData = NSData.create(bytes = pinned.addressOf(0), length = dec.size.toULong())

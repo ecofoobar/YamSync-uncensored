@@ -2,6 +2,8 @@ package io.github.audiz.stream
 
 import io.github.audiz.api.MusicRepository
 import io.github.audiz.api.decryptAesCtrChunk
+import io.github.audiz.AppContextHolder
+import io.github.audiz.censor.CensorProvider
 import io.github.audiz.localFileExists
 import io.github.audiz.models.TrackStreamMeta
 import io.github.audiz.sanitizeKeepSpaces
@@ -52,16 +54,44 @@ actual object LocalStreamProxy {
     actual fun isRunning(): Boolean = isStarted && repository != null
 
     actual suspend fun preloadTrack(trackId: String, quality: String): String {
+        val cleanTrackId = trackId.removePrefix("local:")
+        // Файл замены — обычный mp3: метаданные Яндекса для него не нужны.
+        if (CensorProvider.api.replacementUrl(trackId) != null) {
+            return "yamusic-stream://stream/$cleanTrackId.mp3?quality=$quality"
+        }
         val repo = repository ?: return ""
         return try {
             val meta = repo.getTrackStreamMeta(trackId, quality)
-            val cleanTrackId = trackId.removePrefix("local:")
             val rawExt = meta.codec.substringBefore("-")
             val ext = if (rawExt.equals("aac", ignoreCase = true)) "m4a" else rawExt
             "yamusic-stream://stream/$cleanTrackId.$ext?quality=$quality"
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             ""
+        }
+    }
+
+    actual suspend fun prepareTrackFile(trackId: String): String? {
+        val url = CensorProvider.api.replacementUrl(trackId) ?: return null
+        val repo = repository ?: return null
+        val expectedDurationMs = CensorProvider.api.trackMeta(trackId)?.durationMs
+        return try {
+            val head = repo.fetchEncryptedRange(url, 0L, 31L)
+            if (!ReplacementAudioPreparer.isFragmentedMp4(head)) return null
+            val bytes = repo.fetchBytes(url)
+            withContext(Dispatchers.IO) {
+                ReplacementAudioPreparer.remux(
+                    context = AppContextHolder.appContext,
+                    cacheKey = url,
+                    data = bytes,
+                    expectedDurationMs = expectedDurationMs,
+                )
+            } ?: CENSOR_ORIGINAL_FALLBACK
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e("LocalStreamProxy", "Не удалось подготовить замену $trackId: ${e.message}", e)
+            CENSOR_ORIGINAL_FALLBACK
         }
     }
 
@@ -81,13 +111,15 @@ actual object LocalStreamProxy {
         trackId: String,
         quality: String,
         title: String,
-        artist: String
+        artist: String,
+        useReplacement: Boolean = true
     ): AndroidStreamMediaDataSource? {
         val repo = repository ?: return null
         val dataSource = AndroidStreamMediaDataSource(
             repository = repo,
             trackId = trackId,
             quality = quality,
+            plainUrl = if (useReplacement) CensorProvider.api.replacementUrl(trackId) else null,
             onMetaLoaded = { meta ->
                 if (isRecordToDiskFunc?.invoke() == true) {
                     triggerBackgroundSave(meta, trackId, quality, title, artist)
@@ -160,7 +192,7 @@ actual object LocalStreamProxy {
                     while (pos < totalSize && isActive) {
                         val end = minOf(pos + chunkSize - 1L, totalSize - 1L)
                         val enc = repo.fetchEncryptedRange(meta.directUrl, pos, end)
-                        val dec = decryptAesCtrChunk(enc, meta.aesKey, pos)
+                        val dec = if (meta.aesKey.isEmpty()) enc else decryptAesCtrChunk(enc, meta.aesKey, pos)
                         fos.write(dec)
                         pos = end + 1L
                     }

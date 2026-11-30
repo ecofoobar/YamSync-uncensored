@@ -11,8 +11,10 @@ import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 class MediaStreamClient(
     private val context: ApiSessionContext
@@ -154,8 +156,8 @@ class MediaStreamClient(
             }
         }
 
-        val sizeResponse = client.get(parsedInfo.url) {
-            header("Range", "bytes=0-0")
+        val sizeResponse = retryNetwork {
+            requestFollowing(parsedInfo.url, "bytes=0-0")
         }
         val totalSizeBytes = when (sizeResponse.status) {
             HttpStatusCode.PartialContent -> sizeResponse.headers["Content-Range"]
@@ -175,9 +177,9 @@ class MediaStreamClient(
     }
 
     suspend fun fetchEncryptedRange(directUrl: String, startByte: Long, endByte: Long): ByteArray {
-        return client.get(directUrl) {
-            header("Range", "bytes=$startByte-$endByte")
-        }.bodyAsBytes()
+        return retryNetwork {
+            requestFollowing(directUrl, "bytes=$startByte-$endByte").bodyAsBytes()
+        }
     }
 
     suspend fun fetchImageBytes(url: String): ByteArray? {
@@ -252,7 +254,80 @@ class MediaStreamClient(
 
     suspend fun downloadTrackAudioFromInfo(info: BatchTrackDownloadInfo): DownloadedTrackAudio {
         val streamBytes: ByteArray = client.get(info.url).bodyAsBytes()
+        if (info.plain || info.key.isBlank()) {
+            return DownloadedTrackAudio(streamBytes, info.codec.ifBlank { "mp3" }, info.bitrate)
+        }
         val processedAudio = decryptAesCtr(streamBytes, io.ktor.util.hex(info.key), ByteArray(16))
         return DownloadedTrackAudio(processedAudio, info.codec, info.bitrate)
+    }
+
+    /** Скачать произвольный файл целиком (файл замены F_ckCensor идёт без шифрования). */
+    suspend fun fetchBytes(url: String): ByteArray =
+        retryNetwork { requestFollowing(url, null).bodyAsBytes() }
+
+    /** Размер файла по ссылке: Range-запрос, чтобы не качать весь трек. */
+    suspend fun fetchContentLength(url: String): Long? = retryNetwork {
+        val response = requestFollowing(url, "bytes=0-0")
+        when (response.status) {
+            HttpStatusCode.PartialContent -> response.headers["Content-Range"]
+                ?.substringAfterLast('/', missingDelimiterValue = "")
+                ?.trim()
+                ?.toLongOrNull()
+            HttpStatusCode.OK -> response.headers["Content-Length"]?.toLongOrNull()
+            else -> null
+        }
+    }
+
+    /**
+     * Ktor-клиент создан с `followRedirects = false`, поэтому редиректы обрабатываем сами.
+     * GitHub raw обычно отдаёт 200/206, но подписанные ссылки Яндекса могут редиректить.
+     */
+    private suspend fun requestFollowing(url: String, range: String?): HttpResponse {
+        var current = url
+        repeat(5) {
+            val response = client.get(current) {
+                if (range != null) header("Range", range)
+            }
+            val code = response.status.value
+            if (code !in 300..399) return response
+            val location = response.headers["Location"]
+                ?: throw Exception("Редирект без Location: $current")
+            try {
+                response.bodyAsText()
+            } catch (_: Throwable) {
+            }
+            current = if (location.startsWith("http://") || location.startsWith("https://")) {
+                location
+            } else {
+                val base = Url(current)
+                val path = if (location.startsWith("/")) {
+                    location
+                } else {
+                    val dir = base.encodedPath.substringBeforeLast('/', "")
+                    "$dir/${location.removePrefix("./")}"
+                }
+                "${base.protocol.name}://${base.host}$path"
+            }
+        }
+        throw Exception("Слишком много редиректов: $url")
+    }
+
+    /** Повтор сетевого запроса: мобильные сети и GitHub периодически рвут соединение. */
+    private suspend fun <T> retryNetwork(
+        attempts: Int = 3,
+        block: suspend () -> T,
+    ): T {
+        var last: Throwable? = null
+        repeat(attempts) { attempt ->
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                last = t
+                if (attempt < attempts - 1) delay(300L * (attempt + 1))
+            }
+        }
+        throw last ?: Exception("Сетевая ошибка")
     }
 }

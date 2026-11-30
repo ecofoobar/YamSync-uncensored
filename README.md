@@ -161,6 +161,20 @@ YamSync спроектирован по принципу **Offline-First**: пр
 
 ---
 
+### 🎭 7. Версии без цензуры на Android и iOS (база F_ckCensor)
+
+- **Подмена звука:** зацензуренные треки играют файлами из открытой базы [F_ckCensor](https://github.com/S4YN3X/F_ckCensor), а не версией Яндекса.
+- **Исправление метаданных:** названия, исполнители, обложки и длительность берутся из базы, если Яндекс отдаёт цензурированный вариант.
+- **Возврат удалённого:** треки, которые сервер помечает недоступными, снова играют; трек-листы удалённых альбомов и профили исполнителей дополняются треками из базы.
+- **Скачивание без цензуры:** сохранение на диск и предзагрузка тоже используют файл замены.
+- **Без сети:** список замен кэшируется в папке приложения и обновляется с GitHub раз в час; без сети работает последняя копия.
+- **Управление:** «Настройки → Дополнения → Подмена цензуры». Рядом видно, сколько замен загружено, и есть кнопка ручного обновления.
+- **Пометка в интерфейсе:** рядом с названием подменённого трека — в списках, поиске, «Моей Волне» и плеере — показывается маленькая звёздочка F_ckCensor.
+
+База и аудиофайлы принадлежат проекту F_ckCensor и его сообществу; YamSync их только читает. Если GitHub недоступен, приложение играет обычные версии.
+
+---
+
 ## 🔑 Авторизация (Подключение аккаунта)
 
 Для загрузки треков в высоком качестве, доступа к персональной медиатеке и облачным плейлистам требуется авторизация с аккаунтом Яндекс Плюс.
@@ -265,7 +279,7 @@ YamSync создан на нативном стеке Compose Multiplatform, п�
 <details>
 <summary><b>🔒 Где хранится OAuth-токен?</b></summary>
 <p>
-Токен хранится в локальных настройках приложения на вашем устройстве и отправляется только напрямую на серверы Яндекс Музыки по HTTPS. В приложении отсутствуют сторонние серверы, телеметрия или аналитические трекеры.
+Токен хранится в локальных настройках приложения на вашем устройстве и отправляется только напрямую на серверы Яндекс Музыки по HTTPS. В приложении отсутствуют сторонние серверы, телеметрия или аналитические трекеры. На Android и iOS для подмены цензуры приложение дополнительно обращается к `raw.githubusercontent.com` за списком замен и аудиофайлами F_ckCensor; OAuth-токен туда не передаётся.
 </p>
 </details>
 
@@ -402,7 +416,7 @@ YamSync создан на нативном стеке Compose Multiplatform, п�
 
 ## 🌍 English
 
-**YamSync** is an unofficial, open-source **Yandex Music client** and music player for **Linux, Windows, macOS, Android and iOS**, built with Kotlin Multiplatform and Compose Multiplatform. It supports My Wave radio, saving tracks and playlists for offline listening, a local music library, Wi-Fi sync between devices, a 10-band equalizer and crossfade. Not affiliated with Yandex.
+**YamSync** is an unofficial, open-source **Yandex Music client** and music player for **Linux, Windows, macOS, Android and iOS**, built with Kotlin Multiplatform and Compose Multiplatform. It supports My Wave radio, saving tracks and playlists for offline listening, a local music library, Wi-Fi sync between devices, a 10-band equalizer and crossfade. On Android and iOS it can also play uncensored versions of censored tracks from the community F_ckCensor database (Settings → Addons → Censorship). Not affiliated with Yandex.
 
 ---
 

@@ -17,6 +17,7 @@ import android.os.PowerManager
 import io.github.audiz.dsp.AudioVisualizer
 import io.github.audiz.dsp.EqualizerEngine
 import io.github.audiz.dsp.SpectrumBands
+import io.github.audiz.censor.CensorProvider
 import io.github.audiz.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -462,6 +463,8 @@ actual class AudioPlayer actual constructor() {
             preparingSessionId = sessionId
 
             var mediaDataSource: AndroidStreamMediaDataSource? = null
+            var usedReplacement = false
+            var fallbackStreamUrl: String? = null
             if (url.startsWith("yamusic-stream://")) {
                 val queryParams = parseQueryParams(url)
                 val trackIdWithExt = url.substringAfter("yamusic-stream://stream/").substringBefore("?")
@@ -470,13 +473,30 @@ actual class AudioPlayer actual constructor() {
                 val title = queryParams["title"] ?: ""
                 val artist = queryParams["artist"] ?: ""
 
-                val ds = LocalStreamProxy.createMediaDataSource(trackId, quality, title, artist)
-                if (ds != null) {
-                    mediaDataSource = ds
-                    preparingMediaDataSource = ds
-                    newPlayer.setDataSource(ds)
+                val useFallback = queryParams["fallback"] == "1"
+                // Файл замены — обычный MP3 на GitHub. Отдаём его системному MediaPlayer напрямую:
+                // он сам делает Range/редиректы и не спотыкается на границе 256-КБ чанков.
+                val replacementUrl = if (useFallback) null else CensorProvider.api.replacementUrl(trackId)
+                if (replacementUrl != null && replacementUrl.startsWith("http")) {
+                    usedReplacement = true
+                    fallbackStreamUrl = url + (if (url.contains('?')) "&" else "?") + "fallback=1"
+                    AppLogger.d("AudioPlayer", "F_ckCensor: прямой поток замены для $trackId")
+                    newPlayer.setDataSource(replacementUrl)
                 } else {
-                    newPlayer.setDataSource(url)
+                    val ds = LocalStreamProxy.createMediaDataSource(
+                        trackId = trackId,
+                        quality = quality,
+                        title = title,
+                        artist = artist,
+                        useReplacement = !useFallback
+                    )
+                    if (ds != null) {
+                        mediaDataSource = ds
+                        preparingMediaDataSource = ds
+                        newPlayer.setDataSource(ds)
+                    } else {
+                        newPlayer.setDataSource(url)
+                    }
                 }
             } else {
                 newPlayer.setDataSource(url)
@@ -490,6 +510,25 @@ actual class AudioPlayer actual constructor() {
             attachCompletion(newPlayer)
 
             newPlayer.setOnErrorListener { mp, what, extra ->
+                // Замена не открылась (GitHub недоступен/файл битый) — играем оригинал,
+                // как это делает первое приложение, вместо молчаливой остановки.
+                val retryUrl = fallbackStreamUrl
+                if (sessionId == currentSessionId && usedReplacement && retryUrl != null) {
+                    fallbackStreamUrl = null
+                    AppLogger.w(
+                        "AudioPlayer",
+                        "F_ckCensor: замена не открылась (what=$what, extra=$extra), пробуем оригинал"
+                    )
+                    prepareTimeoutJob?.cancel()
+                    prepareTimeoutJob = null
+                    mediaDataSource?.close()
+                    if (preparingMediaPlayer === mp) preparingMediaPlayer = null
+                    if (preparingMediaDataSource === mediaDataSource) preparingMediaDataSource = null
+                    try { mp.reset(); mp.release() } catch (_: Exception) {}
+                    playFromUrl(retryUrl, 0L)
+                    return@setOnErrorListener true
+                }
+
                 AppLogger.e("AudioPlayer", "Ошибка MediaPlayer для сессии $sessionId (what=$what, extra=$extra)")
                 prepareTimeoutJob?.cancel()
                 prepareTimeoutJob = null

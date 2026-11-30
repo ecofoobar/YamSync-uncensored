@@ -3,6 +3,8 @@ package io.github.audiz.download
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.audiz.censor.CensorProvider
+import io.github.audiz.censor.CensoredAudio
 import io.github.audiz.DispatcherIO
 import io.github.audiz.api.MusicRepository
 import io.github.audiz.clearAllDownloadedMusic
@@ -142,7 +144,7 @@ class DownloadManager(
             downloadingTrackId = trackId
             try {
                 val quality = getSelectedQuality()
-                val audioData = repository.downloadTrackAudio(trackId, quality = quality)
+                val audioData = CensoredAudio.download(repository, trackId, quality = quality)
 
                 val rawExtension = audioData.type.substringBefore("-")
                 val extension = if (rawExtension.equals("aac", ignoreCase = true)) "m4a" else rawExtension
@@ -370,7 +372,7 @@ class DownloadManager(
             val audioData = if (batchInfo != null) {
                 repository.downloadTrackAudioFromInfo(batchInfo)
             } else {
-                repository.downloadTrackAudio(trackId, quality = quality)
+                CensoredAudio.download(repository, trackId, quality = quality)
             }
 
             val rawExtension = audioData.type.substringBefore("-")
@@ -419,7 +421,15 @@ class DownloadManager(
      */
     suspend fun getBatchTrackDownloadInfo(trackIds: List<String>): Map<String, BatchTrackDownloadInfo> {
         val quality = getSelectedQuality()
-        return repository.getBatchTrackDownloadInfo(trackIds, quality = quality)
+        // Свои треки базы Яндекс не знает: с ними он может не ответить и про остальные.
+        val knownIds = trackIds.filterNot { CensorProvider.api.isCustomTrackId(it) }
+        val result = repository.getBatchTrackDownloadInfo(knownIds, quality = quality).toMutableMap()
+        for (trackId in trackIds) {
+            val info = CensoredAudio.batchInfo(trackId) ?: continue
+            result[trackId] = info
+            result[info.trackId] = info
+        }
+        return result
     }
 
     fun saveTrackToCustomFolder(
@@ -477,7 +487,7 @@ class DownloadManager(
                 }
 
                 val quality = getSelectedQuality()
-                val audioData = repository.downloadTrackAudio(track.id, quality = quality)
+                val audioData = CensoredAudio.download(repository, track.id, quality = quality)
                 val rawExtension = audioData.type.substringBefore("-")
                 val extension = if (rawExtension.equals("aac", ignoreCase = true)) "m4a" else rawExtension
                 val rawName = if (chosenBaseTitle.endsWith(".$extension", ignoreCase = true)) {
@@ -570,7 +580,7 @@ class DownloadManager(
                 }
 
                 val quality = getSelectedQuality()
-                val audioData = repository.downloadTrackAudio(track.id, quality = quality)
+                val audioData = CensoredAudio.download(repository, track.id, quality = quality)
                 val rawExtension = audioData.type.substringBefore("-")
                 val extension = if (rawExtension.equals("aac", ignoreCase = true)) "m4a" else rawExtension
 

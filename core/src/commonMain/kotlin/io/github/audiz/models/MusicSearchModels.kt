@@ -159,7 +159,9 @@ data class FullTrackInfo(
     val durationMs: Long = 0,
     val artists: List<FullArtistInfo> = emptyList(),
     val albums: List<FullAlbumInfo> = emptyList(),
-    val coverUri: String? = null
+    val coverUri: String? = null,
+    /** Звук или метаданные трека подменены базой F_ckCensor. */
+    val censorReplaced: Boolean = false
 )
 
 fun isLocalTrackId(id: String?): Boolean {

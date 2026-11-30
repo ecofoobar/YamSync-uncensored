@@ -1,6 +1,11 @@
 package io.github.audiz.api
 
+import io.github.audiz.censor.CensorProvider
+import io.github.audiz.censor.censorBaseId
+import io.github.audiz.censor.censorSyntheticTrack
+import io.github.audiz.censor.withCensorMetadata
 import io.github.audiz.models.*
+import kotlinx.coroutines.CancellationException
 
 class MusicRepository(
     val context: ApiSessionContext = ApiSessionContext(),
@@ -45,31 +50,104 @@ class MusicRepository(
         playlistsClient.undislikeTrack(trackIdWithAlbum)
 
     suspend fun searchInstant(query: String): YandexMusicResponse =
-        searchClient.searchInstant(query)
+        searchClient.searchInstant(query).withCensoredTracks()
 
     suspend fun searchSuggestions(query: String): YandexMusicResponse =
-        searchClient.searchInstant(query, pageSize = 6, types = "artist,track")
+        searchClient.searchInstant(query, pageSize = 6, types = "artist,track").withCensoredTracks()
 
-    suspend fun getTrackIds(artistId: String): YandexArtistTrackIdsResponse =
-        searchClient.getTrackIds(artistId)
+    private fun YandexMusicResponse.withCensoredTracks(): YandexMusicResponse {
+        val result = result ?: return this
+        val results = result.results.map { item ->
+            val track = item.track
+            if (track == null) item else item.copy(track = track.withCensorMetadata())
+        }
+        return copy(result = result.copy(results = results))
+    }
 
-    suspend fun getTracksDetails(trackIds: List<String>): YandexTracksDetailsResponse =
-        searchClient.getTracksDetails(trackIds)
+    suspend fun getTrackIds(artistId: String): YandexArtistTrackIdsResponse {
+        val response = searchClient.getTrackIds(artistId)
+        val extra = CensorProvider.api.artistTrackInsertions(artistId)
+        if (extra.isEmpty()) return response
+        val merged = response.result.toMutableList()
+        val have = merged.mapTo(HashSet()) { it.censorBaseId() }
+        for (insertion in extra) {
+            if (!have.add(insertion.trackId)) continue
+            val at = if (insertion.index < 0) {
+                merged.size + insertion.index + 1
+            } else {
+                insertion.index
+            }
+            merged.add(at.coerceIn(0, merged.size), insertion.trackId)
+        }
+        return response.copy(result = merged)
+    }
+
+    suspend fun getTracksDetails(trackIds: List<String>): YandexTracksDetailsResponse {
+        val api = CensorProvider.api
+        // Свои треки базы Яндекс не знает: с ними в запросе он мог не ответить и про остальные.
+        val knownIds = trackIds.filterNot { api.isCustomTrackId(it) }
+        val response = if (knownIds.isEmpty()) {
+            YandexTracksDetailsResponse()
+        } else {
+            searchClient.getTracksDetails(knownIds)
+        }
+        val tracks = response.result.map { it.withCensorMetadata() }.toMutableList()
+        val have = tracks.mapTo(HashSet()) { it.id.censorBaseId() }
+        for (rawId in trackIds) {
+            val id = rawId.censorBaseId()
+            if (have.add(id)) {
+                censorSyntheticTrack(id)?.let { tracks.add(it) }
+            }
+        }
+        return response.copy(result = tracks)
+    }
 
     suspend fun getLikesPlaylistUuid(): String =
         playlistsClient.getLikesPlaylistUuid()
 
-    suspend fun getPlaylistWithTracksByUuid(uuid: String): Pair<List<String>, List<FullTrackInfo>> =
-        playlistsClient.getPlaylistWithTracksByUuid(uuid)
+    suspend fun getPlaylistWithTracksByUuid(uuid: String): Pair<List<String>, List<FullTrackInfo>> {
+        val (ids, tracks) = playlistsClient.getPlaylistWithTracksByUuid(uuid)
+        return ids to tracks.map { it.withCensorMetadata() }
+    }
 
     suspend fun getPlaylistTrackIdsByUuid(uuid: String): List<String> =
         playlistsClient.getPlaylistTrackIdsByUuid(uuid)
 
-    suspend fun getPlaylistWithTracksByUidKind(uid: Long, kind: Long): Pair<List<String>, List<FullTrackInfo>> =
-        playlistsClient.getPlaylistWithTracksByUidKind(uid, kind)
+    suspend fun getPlaylistWithTracksByUidKind(uid: Long, kind: Long): Pair<List<String>, List<FullTrackInfo>> {
+        val (ids, tracks) = playlistsClient.getPlaylistWithTracksByUidKind(uid, kind)
+        return ids to tracks.map { it.withCensorMetadata() }
+    }
 
-    suspend fun getAlbumWithTracks(albumId: Long): Pair<List<String>, List<FullTrackInfo>> =
-        playlistsClient.getAlbumWithTracks(albumId)
+    suspend fun getAlbumWithTracks(albumId: Long): Pair<List<String>, List<FullTrackInfo>> {
+        val (ids, tracks) = playlistsClient.getAlbumWithTracks(albumId)
+        val decorated = tracks.map { it.withCensorMetadata() }.toMutableList()
+        val album = CensorProvider.api.albumMeta(albumId.toString())
+        val volumes = album?.volumes.orEmpty()
+        if (volumes.isEmpty()) return ids to decorated
+
+        val wanted = volumes.flatten()
+        val byId = decorated.associateByTo(LinkedHashMap()) { it.id.censorBaseId() }
+        for (id in wanted) {
+            if (!byId.containsKey(id)) censorSyntheticTrack(id)?.let { byId[id] = it }
+        }
+        // Удалённые треки, которых не было в ответе альбома, добираем пакетным запросом.
+        val missing = wanted.filter {
+            !byId.containsKey(it) && !CensorProvider.api.isCustomTrackId(it)
+        }
+        if (missing.isNotEmpty()) {
+            try {
+                searchClient.getTracksDetails(missing).result
+                    .map { it.withCensorMetadata() }
+                    .forEach { byId[it.id.censorBaseId()] = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Остальные треки альбома всё равно покажем.
+            }
+        }
+        val ordered = wanted.mapNotNull { byId[it] }
+        return if (ordered.isEmpty()) ids to decorated else wanted to ordered
+    }
 
     suspend fun getPlaylistTrackIds(uid: Long, kind: Long): List<String> =
         playlistsClient.getPlaylistTrackIds(uid, kind)
@@ -77,11 +155,24 @@ class MusicRepository(
     suspend fun getPersonalPlaylists(): List<PersonalPlaylistItemData> =
         playlistsClient.getPersonalPlaylists()
 
-    suspend fun getEditorialShowcase(): EditorialShowcaseData =
-        playlistsClient.getEditorialShowcase()
+    suspend fun getEditorialShowcase(): EditorialShowcaseData {
+        val showcase = playlistsClient.getEditorialShowcase()
+        return showcase.copy(charts = showcase.charts.map { it.withCensoredTracks() })
+    }
 
     suspend fun getChart(chartId: String = "russia"): ChartCollection? =
-        playlistsClient.getChart(chartId)
+        playlistsClient.getChart(chartId)?.withCensoredTracks()
+
+    private fun ChartCollection.withCensoredTracks(): ChartCollection = copy(
+        tracks = tracks.map { entry -> entry.copy(track = entry.track.withCensorMetadata()) }
+    )
+
+    private fun RotorSessionResponse.withCensoredTracks(): RotorSessionResponse = copy(
+        sequence = sequence.map { item ->
+            val track = item.track
+            if (track == null) item else item.copy(track = track.withCensorMetadata())
+        }
+    )
 
     suspend fun getUserPlaylists(): List<PlaylistInfo> =
         playlistsClient.getUserPlaylists()
@@ -131,6 +222,12 @@ class MusicRepository(
     suspend fun fetchEncryptedRange(directUrl: String, startByte: Long, endByte: Long): ByteArray =
         mediaStreamClient.fetchEncryptedRange(directUrl, startByte, endByte)
 
+    suspend fun fetchBytes(url: String): ByteArray =
+        mediaStreamClient.fetchBytes(url)
+
+    suspend fun fetchContentLength(url: String): Long? =
+        mediaStreamClient.fetchContentLength(url)
+
     suspend fun fetchImageBytes(url: String): ByteArray? =
         mediaStreamClient.fetchImageBytes(url)
 
@@ -148,23 +245,23 @@ class MusicRepository(
         waveClient.cloneRotorSessionRaw(waveSessionId)
 
     fun parseRotorResponse(jsonStr: String): RotorSessionResponse =
-        waveClient.parseRotorResponse(jsonStr)
+        waveClient.parseRotorResponse(jsonStr).withCensoredTracks()
 
     suspend fun cloneRotorSession(waveSessionId: String): RotorSessionResponse =
-        waveClient.cloneRotorSession(waveSessionId)
+        waveClient.cloneRotorSession(waveSessionId).withCensoredTracks()
 
     suspend fun createRotorSessionRaw(seeds: List<String>): String =
         waveClient.createRotorSessionRaw(seeds)
 
     suspend fun createRotorSession(seeds: List<String>): RotorSessionResponse =
-        waveClient.createRotorSession(seeds)
+        waveClient.createRotorSession(seeds).withCensoredTracks()
 
     suspend fun getRotorNextTracks(
         radioSessionId: String,
         feedbacks: List<RotorFeedbackItem>,
         remainingQueue: List<String> = emptyList()
     ): RotorSessionResponse =
-        waveClient.getRotorNextTracks(radioSessionId, feedbacks, remainingQueue)
+        waveClient.getRotorNextTracks(radioSessionId, feedbacks, remainingQueue).withCensoredTracks()
 
     suspend fun getRotorNextTracks(
         radioSessionId: String,
@@ -181,7 +278,7 @@ class MusicRepository(
             playedSeconds = playedSeconds,
             remainingQueue = remainingQueue,
             eventType = eventType
-        )
+        ).withCensoredTracks()
 
     suspend fun getRotorNextTracksRaw(
         radioSessionId: String,

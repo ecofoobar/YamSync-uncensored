@@ -241,6 +241,8 @@ actual object LocalStreamProxy {
         }
     }
 
+    actual suspend fun prepareTrackFile(trackId: String): String? = null
+
     actual fun onTrackCompleted(trackId: String, quality: String) {
         if (isRecordToDiskFunc?.invoke() != true) return
         val cleanTrackId = trackId.removePrefix("local:")
